@@ -1,0 +1,1154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fitness Tracker Pro</title>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.6.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection"></script>
+<style>
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+  
+  body { 
+    font-family: 'Arial', sans-serif;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    min-height: 100vh;
+    color: #333;
+  }
+  
+  .container {
+    max-width: 600px;
+    margin: 0 auto;
+    padding: 20px;
+  }
+  
+  .page {
+    display: none;
+    background: white;
+    border-radius: 15px;
+    padding: 40px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+    animation: fadeIn 0.5s ease-in;
+  }
+  
+  .page.active {
+    display: block;
+  }
+  
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  
+  h1, h2 {
+    text-align: center;
+    margin-bottom: 30px;
+    color: #667eea;
+  }
+  
+  .form-group {
+    margin-bottom: 20px;
+  }
+  
+  label {
+    display: block;
+    margin-bottom: 8px;
+    font-weight: bold;
+    color: #555;
+  }
+  
+  input[type="text"], input[type="email"], input[type="password"], 
+  input[type="number"], select {
+    width: 100%;
+    padding: 12px;
+    border: 2px solid #e1e1e1;
+    border-radius: 8px;
+    font-size: 16px;
+    transition: border-color 0.3s;
+  }
+  
+  input:focus {
+    outline: none;
+    border-color: #667eea;
+  }
+  
+  .btn {
+    width: 100%;
+    padding: 15px;
+    background: linear-gradient(45deg, #667eea, #764ba2);
+    color: white;
+    border: none;
+    border-radius: 8px;
+    font-size: 16px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: transform 0.2s;
+    margin-top: 10px;
+  }
+  
+  .btn:hover {
+    transform: translateY(-2px);
+  }
+  
+  .btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+    transform: none;
+  }
+  
+  .secondary-btn {
+    background: transparent;
+    color: #667eea;
+    border: 2px solid #667eea;
+  }
+  
+  .photo-section {
+    text-align: center;
+    margin: 20px 0;
+  }
+  
+  video, canvas {
+    max-width: 300px;
+    border: 2px solid #e1e1e1;
+    border-radius: 8px;
+    margin: 10px 0;
+  }
+  
+  .bmi-result {
+    background: #f8f9fa;
+    padding: 20px;
+    border-radius: 8px;
+    margin: 20px 0;
+    text-align: center;
+  }
+  
+  .bmi-value {
+    font-size: 24px;
+    font-weight: bold;
+    color: #667eea;
+    margin: 10px 0;
+  }
+  
+  .bmi-category {
+    font-size: 16px;
+    padding: 8px 16px;
+    border-radius: 20px;
+    color: white;
+    display: inline-block;
+    margin-top: 10px;
+  }
+  
+  .workout-container {
+    position: relative;
+    display: inline-block;
+    margin: 20px 0;
+  }
+  
+  .workout-video, .workout-canvas {
+    width: 100%;
+    max-width: 480px;
+    height: auto;
+    border: 2px solid #667eea;
+    border-radius: 8px;
+  }
+  
+  .workout-canvas {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 5;
+  }
+  
+  .stats {
+    background: rgba(0,0,0,0.8);
+    color: white;
+    padding: 15px;
+    border-radius: 8px;
+    margin: 20px 0;
+    text-align: center;
+  }
+  
+  .toggle-link {
+    text-align: center;
+    margin-top: 20px;
+  }
+  
+  .toggle-link a {
+    color: #667eea;
+    text-decoration: none;
+    cursor: pointer !important;
+    font-weight: bold;
+    padding: 5px;
+    display: inline-block;
+    border-radius: 5px;
+    transition: all 0.3s ease;
+  }
+  
+  .toggle-link a:hover {
+    text-decoration: underline;
+    background-color: rgba(102, 126, 234, 0.1);
+    transform: scale(1.05);
+  }
+  
+  .error {
+    color: #e74c3c;
+    font-size: 14px;
+    margin-top: 5px;
+  }
+  
+  .profile-info {
+    background: #f8f9fa;
+    padding: 20px;
+    border-radius: 8px;
+    margin-bottom: 20px;
+  }
+
+  .report {
+    background: #f8f9fa;
+    padding: 20px;
+    border-radius: 8px;
+    margin: 20px 0;
+    text-align: left;
+    line-height: 1.6;
+  }
+
+  .nutrition-section {
+    background: #e8f4f8;
+    padding: 15px;
+    border-radius: 8px;
+    margin: 15px 0;
+    border-left: 4px solid #667eea;
+  }
+
+  .exercise-summary {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+  }
+
+  .exercise-card {
+    background: white;
+    padding: 15px;
+    border-radius: 8px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+    margin: 5px;
+    flex: 1;
+    min-width: 200px;
+  }
+
+  .score {
+    font-size: 24px;
+    font-weight: bold;
+    color: #667eea;
+  }
+</style>
+</head>
+<body>
+
+<!-- Login Page -->
+<div class="container">
+  <div id="loginPage" class="page active">
+    <h1>🏋‍♀ Fitness Tracker Pro</h1>
+    <form id="loginForm">
+      <div class="form-group">
+        <label for="loginEmail">Email:</label>
+        <input type="email" id="loginEmail" required>
+      </div>
+      <div class="form-group">
+        <label for="loginPassword">Password:</label>
+        <input type="password" id="loginPassword" required>
+      </div>
+      <button type="submit" class="btn">Login</button>
+    </form>
+    <div class="toggle-link">
+      <a href="#" onclick="showPage('registerPage'); return false;">Don't have an account? Register here</a>
+    </div>
+  </div>
+
+  <!-- Registration Page -->
+  <div id="registerPage" class="page">
+    <h1>Create Your Account</h1>
+    <form id="registerForm">
+      <div class="form-group">
+        <label for="regEmail">Email:</label>
+        <input type="email" id="regEmail" required>
+      </div>
+      <div class="form-group">
+        <label for="regPassword">Password:</label>
+        <input type="password" id="regPassword" required>
+      </div>
+      <div class="form-group">
+        <label for="regConfirmPassword">Confirm Password:</label>
+        <input type="password" id="regConfirmPassword" required>
+      </div>
+      <div class="form-group">
+        <label for="regState">State:</label>
+        <select id="regState" required>
+          <option value="">Select State</option>
+          <option value="Andhra Pradesh">Andhra Pradesh</option>
+          <option value="Arunachal Pradesh">Arunachal Pradesh</option>
+          <option value="Assam">Assam</option>
+          <option value="Bihar">Bihar</option>
+          <option value="Chhattisgarh">Chhattisgarh</option>
+          <option value="Goa">Goa</option>
+          <option value="Gujarat">Gujarat</option>
+          <option value="Haryana">Haryana</option>
+          <option value="Himachal Pradesh">Himachal Pradesh</option>
+          <option value="Jharkhand">Jharkhand</option>
+          <option value="Karnataka">Karnataka</option>
+          <option value="Kerala">Kerala</option>
+          <option value="Madhya Pradesh">Madhya Pradesh</option>
+          <option value="Maharashtra">Maharashtra</option>
+          <option value="Manipur">Manipur</option>
+          <option value="Meghalaya">Meghalaya</option>
+          <option value="Mizoram">Mizoram</option>
+          <option value="Nagaland">Nagaland</option>
+          <option value="Odisha">Odisha</option>
+          <option value="Punjab">Punjab</option>
+          <option value="Rajasthan">Rajasthan</option>
+          <option value="Sikkim">Sikkim</option>
+          <option value="Tamil Nadu">Tamil Nadu</option>
+          <option value="Telangana">Telangana</option>
+          <option value="Tripura">Tripura</option>
+          <option value="Uttar Pradesh">Uttar Pradesh</option>
+          <option value="Uttarakhand">Uttarakhand</option>
+          <option value="West Bengal">West Bengal</option>
+          <option value="Delhi">Delhi</option>
+          <option value="Chandigarh">Chandigarh</option>
+          <option value="Puducherry">Puducherry</option>
+          <option value="Jammu and Kashmir">Jammu and Kashmir</option>
+          <option value="Ladakh">Ladakh</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="regDistrict">District:</label>
+        <input type="text" id="regDistrict" placeholder="Enter your district" required>
+      </div>
+      <button type="submit" class="btn">Register</button>
+    </form>
+    <div class="toggle-link">
+      <a href="#" onclick="showPage('loginPage'); return false;">Already have an account? Login here</a>
+    </div>
+  </div>
+
+  <!-- Profile Setup Page -->
+  <div id="profilePage" class="page">
+    <h2>Complete Your Profile</h2>
+    <form id="profileForm">
+      <div class="form-group">
+        <label for="userName">Full Name:</label>
+        <input type="text" id="userName" required>
+      </div>
+      <div class="form-group">
+        <label for="userAge">Age:</label>
+        <input type="number" id="userAge" min="13" max="120" required>
+      </div>
+      <div class="form-group">
+        <label for="userHeight">Height (cm):</label>
+        <input type="number" id="userHeight" min="100" max="250" step="0.1" required>
+      </div>
+      <div class="form-group">
+        <label for="userWeight">Weight (kg):</label>
+        <input type="number" id="userWeight" min="30" max="300" step="0.1" required>
+      </div>
+      <div class="form-group">
+        <label for="userGender">Gender:</label>
+        <select id="userGender" required>
+          <option value="">Select Gender</option>
+          <option value="male">Male</option>
+          <option value="female">Female</option>
+          <option value="other">Other</option>
+        </select>
+      </div>
+      
+      <div id="bmiResult" class="bmi-result" style="display:none;">
+        <h3>Your BMI</h3>
+        <div id="bmiValue" class="bmi-value"></div>
+        <div id="bmiCategory" class="bmi-category"></div>
+      </div>
+      
+      <button type="button" class="btn secondary-btn" onclick="calculateBMI()">Calculate BMI</button>
+      <button type="submit" class="btn">Continue to Photo Capture</button>
+    </form>
+  </div>
+
+  <!-- Photo Capture Page -->
+  <div id="photoPage" class="page">
+    <h2>Take Your Profile Photo</h2>
+    <div class="photo-section">
+      <video id="photoVideo" width="300" height="200" autoplay></video>
+      <canvas id="photoCanvas" width="300" height="200" style="display:none;"></canvas>
+      <img id="capturedPhoto" width="300" height="200" style="display:none;">
+      <br>
+      <button id="startPhotoBtn" class="btn secondary-btn">Start Camera</button>
+      <button id="captureBtn" class="btn" style="display:none;">Capture Photo</button>
+      <button id="retakeBtn" class="btn secondary-btn" style="display:none;">Retake Photo</button>
+    </div>
+    <button id="proceedToWorkout" class="btn" style="display:none;">Start Workout Session</button>
+  </div>
+
+  <!-- Vertical Jump Page -->
+  <div id="workoutPage" class="page">
+    <h2>Vertical Jump Tracker</h2>
+    <div class="profile-info">
+      <strong id="userProfileInfo"></strong>
+    </div>
+    <div style="text-align: center;">
+      <button id="startWorkoutButton" class="btn">Start Jump Session</button>
+      <div id="workoutContainer" class="workout-container">
+          <video id="workoutWebcam" class="workout-video" autoplay playsinline></video>
+          <canvas id="workoutOutput" class="workout-canvas"></canvas>
+      </div>
+      <div class="stats">
+        <p id="workoutStatus">Press "Start Jump Session" to begin.</p>
+        <p id="jumpHeight">Max Jump: 0 cm</p>
+      </div>
+      <button id="proceedToPlank" class="btn" style="display:none;">Continue to Plank Test</button>
+    </div>
+  </div>
+
+  <!-- Plank Evaluation Page -->
+  <div id="plankPage" class="page">
+    <h2>Plank Evaluation</h2>
+    <div class="profile-info">
+      <strong id="plankProfileInfo"></strong>
+    </div>
+    <div style="text-align: center;">
+      <button id="startPlankButton" class="btn">Start Plank Evaluation</button>
+      <div id="plankContainer" class="workout-container">
+          <video id="plankWebcam" class="workout-video" autoplay playsinline></video>
+          <canvas id="plankOutput" class="workout-canvas"></canvas>
+      </div>
+      <div class="stats">
+        <p id="plankStatus">Press "Start Plank Evaluation" to begin.</p>
+        <p id="plankTime">Time: 0s</p>
+      </div>
+      <div id="plankReport" class="report" style="display:none;"></div>
+      <button id="proceedToNutrition" class="btn" style="display:none;">View Nutrition Report</button>
+    </div>
+  </div>
+
+  <!-- Nutrition Report Page -->
+  <div id="nutritionPage" class="page">
+    <h2>Your Personalized Nutrition Report</h2>
+    <div id="nutritionContent"></div>
+    <button onclick="showPage('workoutPage')" class="btn">Start New Session</button>
+  </div>
+</div>
+
+<script>
+// User data storage
+let userData = {};
+let profilePhoto = null;
+let workoutResults = {};
+
+// Vertical Jump variables
+let workoutVideo, workoutCanvas, ctx;
+let detector;
+let hipYPositions = [];
+let standingHipY = null;
+let standingBodyUnit = null;
+let maxJump = 0;
+const baselineFrames = 50;
+let streamActive = false;
+let timerStarted = false;
+const requiredKeypoints = ['nose','left_hip','right_hip','left_shoulder','right_shoulder'];
+
+// Plank variables
+let plankVideo, plankCanvas, plankCtx;
+let plankDetector;
+let plankStreamActive = false;
+let plankEvalStarted = false;
+const plankDuration = 60;
+const plankSetupTime = 10;
+const plankDetectTimeout = 10;
+let plankCountdownStart = null;
+let plankEvalStartTime = null;
+let plankBodyCheckDeadline = null;
+let plankFullBodySeen = false;
+let correctFrames = 0, hipSag = 0, hipLift = 0;
+let angleDevs = [], symmetryDiffs = [];
+const plankRequiredKeypoints = ['left_shoulder','right_shoulder','left_hip','right_hip','left_ankle','right_ankle'];
+
+// 10-second full-body detection timeout for jump
+let detectionStart = null;
+const maxNoFullBodyTime = 10000; // 10 seconds
+
+// Page navigation
+function showPage(pageId) {
+  document.querySelectorAll('.page').forEach(page => {
+    page.classList.remove('active');
+  });
+  document.getElementById(pageId).classList.add('active');
+}
+
+// Login form handler
+document.getElementById('loginForm').addEventListener('submit', function(e) {
+  e.preventDefault();
+  const email = document.getElementById('loginEmail').value;
+  const password = document.getElementById('loginPassword').value;
+  
+  const storedUser = JSON.parse(localStorage.getItem('user_' + email) || '{}');
+  if (storedUser.password === password) {
+    userData = storedUser;
+    if (userData.profileComplete) {
+      showPage('workoutPage');
+      displayUserProfile();
+    } else {
+      showPage('profilePage');
+    }
+  } else {
+    alert('Invalid credentials');
+  }
+});
+
+// Registration form handler
+document.getElementById('registerForm').addEventListener('submit', function(e) {
+  e.preventDefault();
+  const email = document.getElementById('regEmail').value;
+  const password = document.getElementById('regPassword').value;
+  const confirmPassword = document.getElementById('regConfirmPassword').value;
+  const state = document.getElementById('regState').value;
+  const district = document.getElementById('regDistrict').value;
+  
+  if (password !== confirmPassword) {
+    alert('Passwords do not match');
+    return;
+  }
+  
+  if (localStorage.getItem('user_' + email)) {
+    alert('User already exists');
+    return;
+  }
+  
+  userData = {
+    email: email,
+    password: password,
+    state: state,
+    district: district,
+    profileComplete: false
+  };
+  
+  localStorage.setItem('user_' + email, JSON.stringify(userData));
+  showPage('profilePage');
+});
+
+// BMI calculation
+function calculateBMI() {
+  const height = parseFloat(document.getElementById('userHeight').value);
+  const weight = parseFloat(document.getElementById('userWeight').value);
+  
+  if (!height || !weight) {
+    alert('Please enter both height and weight');
+    return;
+  }
+  
+  const bmi = weight / Math.pow(height / 100, 2);
+  const bmiResult = document.getElementById('bmiResult');
+  const bmiValue = document.getElementById('bmiValue');
+  const bmiCategory = document.getElementById('bmiCategory');
+  
+  bmiValue.textContent = bmi.toFixed(1);
+  
+  let category, color;
+  if (bmi < 18.5) {
+    category = 'Underweight';
+    color = '#3498db';
+  } else if (bmi < 25) {
+    category = 'Normal Weight';
+    color = '#27ae60';
+  } else if (bmi < 30) {
+    category = 'Overweight';
+    color = '#f39c12';
+  } else {
+    category = 'Obese';
+    color = '#e74c3c';
+  }
+  
+  bmiCategory.textContent = category;
+  bmiCategory.style.backgroundColor = color;
+  bmiResult.style.display = 'block';
+}
+
+// Profile form handler
+document.getElementById('profileForm').addEventListener('submit', function(e) {
+  e.preventDefault();
+  userData.name = document.getElementById('userName').value;
+  userData.age = document.getElementById('userAge').value;
+  userData.height = document.getElementById('userHeight').value;
+  userData.weight = document.getElementById('userWeight').value;
+  userData.gender = document.getElementById('userGender').value;
+  
+  if (!document.getElementById('bmiResult').style.display || document.getElementById('bmiResult').style.display === 'none') {
+    calculateBMI();
+  }
+  
+  userData.bmi = document.getElementById('bmiValue').textContent;
+  userData.bmiCategory = document.getElementById('bmiCategory').textContent;
+  
+  showPage('photoPage');
+});
+
+// Photo capture functionality
+const photoVideo = document.getElementById('photoVideo');
+const photoCanvas = document.getElementById('photoCanvas');
+const capturedPhoto = document.getElementById('capturedPhoto');
+const photoCtx = photoCanvas.getContext('2d');
+
+document.getElementById('startPhotoBtn').addEventListener('click', async function() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+    photoVideo.srcObject = stream;
+    
+    this.style.display = 'none';
+    document.getElementById('captureBtn').style.display = 'inline-block';
+  } catch (err) {
+    alert('Error accessing camera: ' + err.message);
+  }
+});
+
+document.getElementById('captureBtn').addEventListener('click', function() {
+  photoCtx.drawImage(photoVideo, 0, 0, photoCanvas.width, photoCanvas.height);
+  profilePhoto = photoCanvas.toDataURL('image/jpeg');
+  
+  capturedPhoto.src = profilePhoto;
+  capturedPhoto.style.display = 'block';
+  photoVideo.style.display = 'none';
+  
+  this.style.display = 'none';
+  document.getElementById('retakeBtn').style.display = 'inline-block';
+  document.getElementById('proceedToWorkout').style.display = 'inline-block';
+  
+  const stream = photoVideo.srcObject;
+  const tracks = stream.getTracks();
+  tracks.forEach(track => track.stop());
+});
+
+document.getElementById('retakeBtn').addEventListener('click', function() {
+  capturedPhoto.style.display = 'none';
+  photoVideo.style.display = 'block';
+  
+  this.style.display = 'none';
+  document.getElementById('proceedToWorkout').style.display = 'none';
+  document.getElementById('startPhotoBtn').click();
+});
+
+document.getElementById('proceedToWorkout').addEventListener('click', function() {
+  userData.profilePhoto = profilePhoto;
+  userData.profileComplete = true;
+  
+  localStorage.setItem('user_' + userData.email, JSON.stringify(userData));
+  
+  showPage('workoutPage');
+  displayUserProfile();
+});
+
+// Display user profile
+function displayUserProfile() {
+  const info = `${userData.name} | Age: ${userData.age} | ${userData.state}, ${userData.district} | BMI: ${userData.bmi} (${userData.bmiCategory})`;
+  document.getElementById('userProfileInfo').textContent = info;
+  document.getElementById('plankProfileInfo').textContent = info;
+}
+
+// VERTICAL JUMP FUNCTIONALITY
+document.getElementById('startWorkoutButton').addEventListener('click', async () => {
+    const button = document.getElementById('startWorkoutButton');
+    button.disabled = true;
+    
+    workoutVideo = document.getElementById('workoutWebcam');
+    workoutCanvas = document.getElementById('workoutOutput');
+    ctx = workoutCanvas.getContext('2d');
+    
+    // Reset variables
+    hipYPositions = [];
+    standingHipY = null;
+    standingBodyUnit = null;
+    maxJump = 0;
+    streamActive = false;
+    timerStarted = false;
+    detectionStart = null;
+    
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: "user"}});
+        workoutVideo.srcObject = stream;
+        streamActive = true;
+        detectionStart = Date.now();
+
+        workoutVideo.onloadedmetadata = async () => {
+            workoutVideo.play();
+            workoutCanvas.width = workoutVideo.videoWidth;
+            workoutCanvas.height = workoutVideo.videoHeight;
+            document.getElementById('workoutStatus').innerText = "Loading detector...";
+            detector = await poseDetection.createDetector(poseDetection.SupportedModels.MoveNet);
+            document.getElementById('workoutStatus').innerText = "Detector loaded. Position yourself fully in frame.";
+            requestAnimationFrame(detectPose);
+        };
+    } catch(err) {
+        alert("Error accessing webcam: " + err);
+        button.disabled = false;
+    }
+});
+
+async function detectPose() {
+    if (!streamActive) return;
+
+    const poses = await detector.estimatePoses(workoutVideo, {flipHorizontal: false});
+    ctx.clearRect(0, 0, workoutCanvas.width, workoutCanvas.height);
+    ctx.drawImage(workoutVideo, 0, 0, workoutCanvas.width, workoutCanvas.height);
+
+    let fullBodyVisible = false;
+
+    if (poses.length > 0) {
+        const pose = poses[0].keypoints;
+        fullBodyVisible = requiredKeypoints.every(name => {
+            const kp = pose.find(p => p.name === name);
+            return kp && kp.score > 0.3;
+        });
+
+        if (!timerStarted && fullBodyVisible) {
+            timerStarted = true;
+            document.getElementById('workoutStatus').innerText = "Full body detected. Starting 20-second jump session!";
+            setTimeout(endJumpSession, 20000);
+        }
+
+        if (timerStarted && fullBodyVisible) {
+            const leftHip = pose.find(p => p.name === 'left_hip');
+            const rightHip = pose.find(p => p.name === 'right_hip');
+            const leftShoulder = pose.find(p => p.name === 'left_shoulder');
+            const rightShoulder = pose.find(p => p.name === 'right_shoulder');
+
+            const hipY = (leftHip.y + rightHip.y) / 2;
+            const shoulderY = (leftShoulder.y + rightShoulder.y) / 2;
+            hipYPositions.push(hipY);
+
+            [leftHip, rightHip, leftShoulder, rightShoulder].forEach(p => {
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 5, 0, 2 * Math.PI);
+                ctx.fillStyle = 'red';
+                ctx.fill();
+            });
+
+            if (!standingHipY && hipYPositions.length >= baselineFrames) {
+                const hipAvg = hipYPositions.slice(0, baselineFrames).reduce((a, b) => a + b) / baselineFrames;
+                const bodyUnit = hipY - shoulderY;
+                if (bodyUnit > 0) {
+                    standingHipY = hipAvg;
+                    standingBodyUnit = bodyUnit;
+                    document.getElementById('workoutStatus').innerText = "Baseline set. Jump!";
+                } else {
+                    document.getElementById('workoutStatus').innerText = "Stand straight for baseline.";
+                }
+            }
+
+            if (standingHipY && standingBodyUnit) {
+                let currentJumpCM = ((standingHipY - hipY) / standingBodyUnit) * (parseFloat(userData.height) * 0.5);
+                if (currentJumpCM < 0) currentJumpCM = 0;
+                if (currentJumpCM > maxJump) {
+                    maxJump = currentJumpCM;
+                    document.getElementById('jumpHeight').innerText = `Max Jump: ${maxJump.toFixed(2)} cm`;
+                }
+            }
+        }
+    }
+
+    if (!timerStarted) {
+        if (fullBodyVisible) {
+            detectionStart = Date.now();
+        } else if (Date.now() - detectionStart > maxNoFullBodyTime) {
+            endJumpSession("Full body not detected within 10 seconds");
+            return;
+        }
+    }
+
+    requestAnimationFrame(detectPose);
+}
+
+function endJumpSession(message) {
+    streamActive = false;
+    if (workoutVideo.srcObject) {
+        workoutVideo.srcObject.getTracks().forEach(track => track.stop());
+        workoutVideo.srcObject = null;
+    }
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, workoutCanvas.width, workoutCanvas.height);
+    ctx.fillStyle = "#fff";
+    ctx.font = "24px Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(message || "Jump Session Complete!", workoutCanvas.width/2, workoutCanvas.height/2 - 30);
+    if (!message) {
+        ctx.fillText(`Max Jump: ${maxJump.toFixed(2)} cm`, workoutCanvas.width/2, workoutCanvas.height/2 + 10);
+    }
+    ctx.restore();
+
+    document.getElementById('workoutStatus').innerText = message || "Jump session complete!";
+    
+    if (!message) {
+        workoutResults.maxJump = maxJump.toFixed(2);
+        document.getElementById('proceedToPlank').style.display = 'block';
+    }
+
+    document.getElementById('startWorkoutButton').disabled = false;
+}
+
+// PLANK FUNCTIONALITY
+function calculateAngle(a, b, c) {
+    a = [a.x, a.y];
+    b = [b.x, b.y];
+    c = [c.x, c.y];
+    let rad = Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(a[1] - b[1], a[0] - b[0]);
+    let ang = Math.abs(rad * 180 / Math.PI);
+    if (ang > 180) ang = 360 - ang;
+    return ang;
+}
+
+document.getElementById('proceedToPlank').addEventListener('click', function() {
+    showPage('plankPage');
+});
+
+document.getElementById('startPlankButton').addEventListener('click', async () => {
+    document.getElementById('startPlankButton').disabled = true;
+    plankVideo = document.getElementById('plankWebcam');
+    plankCanvas = document.getElementById('plankOutput');
+    plankCtx = plankCanvas.getContext('2d');
+    
+    // Reset plank variables
+    plankStreamActive = false;
+    plankEvalStarted = false;
+    plankCountdownStart = null;
+    plankEvalStartTime = null;
+    plankBodyCheckDeadline = null;
+    plankFullBodySeen = false;
+    correctFrames = 0;
+    hipSag = 0;
+    hipLift = 0;
+    angleDevs = [];
+    symmetryDiffs = [];
+
+    document.getElementById('plankReport').style.display = 'none';
+    
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+        plankVideo.srcObject = stream;
+        plankStreamActive = true;
+        plankCountdownStart = Date.now();
+        plankBodyCheckDeadline = Date.now() + plankDetectTimeout * 1000;
+        document.getElementById('plankStatus').innerText = "Get ready! Looking for full body...";
+        
+        plankVideo.onloadedmetadata = async () => {
+            plankVideo.play();
+            plankCanvas.width = plankVideo.videoWidth;
+            plankCanvas.height = plankVideo.videoHeight;
+            plankDetector = await poseDetection.createDetector(poseDetection.SupportedModels.MoveNet);
+            requestAnimationFrame(detectPlankPose);
+        };
+    } catch (err) {
+        alert("Error accessing webcam: " + err);
+        document.getElementById('startPlankButton').disabled = false;
+    }
+});
+
+async function detectPlankPose() {
+    if (!plankStreamActive) return;
+    plankCtx.clearRect(0, 0, plankCanvas.width, plankCanvas.height);
+
+    plankCtx.save();
+    plankCtx.scale(-1, 1);
+    plankCtx.drawImage(plankVideo, -plankCanvas.width, 0, plankCanvas.width, plankCanvas.height);
+    plankCtx.restore();
+
+    const poses = await plankDetector.estimatePoses(plankVideo, { flipHorizontal: true });
+    const now = Date.now();
+
+    if (poses.length > 0) {
+        const pose = poses[0].keypoints.reduce((a, k) => { a[k.name] = k; return a; }, {});
+        const fullBody = plankRequiredKeypoints.every(k => pose[k] && pose[k].score > 0.3);
+        if (fullBody) plankFullBodySeen = true;
+
+        // If 10s passed and never saw full body
+        if (!plankFullBodySeen && now > plankBodyCheckDeadline) {
+            endPlankSession("Full body not detected");
+            return;
+        }
+
+        // Preparation countdown
+        if (!plankEvalStarted) {
+            const elapsed = Math.floor((now - plankCountdownStart) / 1000);
+            const remaining = plankSetupTime - elapsed;
+            if (remaining > 0) {
+                document.getElementById('plankStatus').innerText = fullBody
+                    ? `Get ready! Evaluation starts in ${remaining}s`
+                    : `Waiting for full body... (${remaining}s)`;
+                plankCtx.fillStyle = 'yellow';
+                plankCtx.font = '24px Arial';
+                plankCtx.fillText(`Starting in ${remaining}s`, 20, 40);
+            } else if (fullBody) {
+                plankEvalStarted = true;
+                plankEvalStartTime = now;
+                document.getElementById('plankStatus').innerText = "Evaluation started! Hold your plank...";
+            }
+        }
+
+        // Plank Evaluation
+        if (plankEvalStarted && fullBody) {
+            const l_sh = pose['left_shoulder'], r_sh = pose['right_shoulder'];
+            const l_hp = pose['left_hip'], r_hp = pose['right_hip'];
+            const l_an = pose['left_ankle'], r_an = pose['right_ankle'];
+
+            const leftAngle = calculateAngle(l_sh, l_hp, l_an);
+            const rightAngle = calculateAngle(r_sh, r_hp, r_an);
+            const avgAngle = (leftAngle + rightAngle) / 2;
+
+            angleDevs.push(Math.abs(180 - avgAngle));
+            symmetryDiffs.push(Math.abs(leftAngle - rightAngle));
+
+            const hipY = (l_hp.y + r_hp.y) / 2;
+            const shoulderY = (l_sh.y + r_sh.y) / 2;
+            const ankleY = (l_an.y + r_an.y) / 2;
+
+            let postureOk = true;
+            let feedback = "Hold steady!";
+
+            if (hipY > shoulderY + 0.1) { hipSag++; feedback = "Hips too low!"; postureOk = false; }
+            else if (hipY < ankleY - 0.1) { hipLift++; feedback = "Hips too high!"; postureOk = false; }
+            else if (Math.abs(180 - avgAngle) > 15) { feedback = "Body not straight!"; postureOk = false; }
+            else { correctFrames++; }
+
+            for (let k of Object.values(pose)) {
+                plankCtx.beginPath();
+                plankCtx.arc(plankCanvas.width - k.x, k.y, 5, 0, 2 * Math.PI);
+                plankCtx.fillStyle = 'red';
+                plankCtx.fill();
+            }
+
+            const elapsedEval = Math.floor((now - plankEvalStartTime) / 1000);
+            document.getElementById('plankTime').innerText = `Time: ${elapsedEval}s`;
+            plankCtx.fillStyle = 'lime';
+            plankCtx.font = '20px Arial';
+            plankCtx.fillText(`Time: ${elapsedEval}s`, 20, 30);
+            plankCtx.fillStyle = postureOk ? 'lime' : 'red';
+            plankCtx.fillText(feedback, 20, 60);
+
+            if (elapsedEval >= plankDuration) {
+                endPlankSession("Evaluation Finished");
+            }
+        }
+    } else {
+        // no pose detected; check for timeout
+        if (!plankFullBodySeen && Date.now() > plankBodyCheckDeadline) {
+            endPlankSession("Full body not detected");
+            return;
+        }
+    }
+
+    requestAnimationFrame(detectPlankPose);
+}
+
+function endPlankSession(message) {
+    plankStreamActive = false;
+    if (plankVideo.srcObject) {
+        plankVideo.srcObject.getTracks().forEach(track => track.stop());
+        plankVideo.srcObject = null;
+    }
+    plankCtx.save();
+    plankCtx.setTransform(1, 0, 0, 1, 0, 0);
+    plankCtx.fillStyle = "#000";
+    plankCtx.fillRect(0, 0, plankCanvas.width, plankCanvas.height);
+    plankCtx.fillStyle = "#fff";
+    plankCtx.font = "24px Arial";
+    plankCtx.textAlign = "center";
+    plankCtx.textBaseline = "middle";
+    plankCtx.fillText(message, plankCanvas.width / 2, plankCanvas.height / 2);
+    plankCtx.restore();
+    document.getElementById('plankStatus').innerText = message;
+    
+    if (message === "Evaluation Finished") {
+        displayPlankReport();
+    }
+    
+    document.getElementById('startPlankButton').disabled = false;
+}
+
+function displayPlankReport() {
+    const correctTime = correctFrames / 20;
+    const avgDev = angleDevs.length ? angleDevs.reduce((a, b) => a + b) / angleDevs.length : 0;
+    const avgSym = symmetryDiffs.length ? symmetryDiffs.reduce((a, b) => a + b) / symmetryDiffs.length : 0;
+
+    let score = 10;
+    score -= Math.min(avgDev / 10, 3);
+    score -= Math.min((hipSag + hipLift) / 10, 2);
+    score -= Math.min(avgSym / 5, 1.5);
+    score -= 2 * (correctTime < plankDuration * 0.5 ? 1 : 0);
+    score = Math.max(score, 0);
+
+    workoutResults.plankTime = correctTime.toFixed(1);
+    workoutResults.plankScore = score.toFixed(1);
+    workoutResults.hipSag = hipSag;
+    workoutResults.hipLift = hipLift;
+
+    const report = document.getElementById('plankReport');
+    report.style.display = 'block';
+    report.innerHTML = `
+        <b>Plank Evaluation Report</b><br><br>
+        <strong>Total Time Attempted:</strong> ${plankDuration}s<br>
+        <strong>Correct Plank Time:</strong> ${correctTime.toFixed(1)}s<br>
+        <strong>Hip Sag Events:</strong> ${hipSag}<br>
+        <strong>Hip Lift Events:</strong> ${hipLift}<br>
+        <strong>Average Angle Deviation:</strong> ${avgDev.toFixed(2)}°<br>
+        <strong>Average Symmetry Difference:</strong> ${avgSym.toFixed(2)}°<br>
+        <br><strong>Final Fitness Score: ${score.toFixed(1)} / 10</strong>
+    `;
+    
+    document.getElementById('proceedToNutrition').style.display = 'block';
+}
+
+// NUTRITION REPORT
+document.getElementById('proceedToNutrition').addEventListener('click', function() {
+    generateNutritionReport();
+    showPage('nutritionPage');
+});
+
+function calculateDailyCalories() {
+    const weight = parseFloat(userData.weight);
+    const height = parseFloat(userData.height);
+    const age = parseInt(userData.age);
+    const gender = userData.gender;
+    
+    // Mifflin-St Jeor Equation
+    let bmr;
+    if (gender === 'male') {
+        bmr = (10 * weight) + (6.25 * height) - (5 * age) + 5;
+    } else {
+        bmr = (10 * weight) + (6.25 * height) - (5 * age) - 161;
+    }
+    
+    // Activity multiplier based on fitness results
+    let activityLevel = 1.2; // Sedentary base
+    
+    if (parseFloat(workoutResults.maxJump) > 30) activityLevel += 0.2;
+    if (parseFloat(workoutResults.plankScore) > 7) activityLevel += 0.2;
+    if (parseFloat(workoutResults.plankTime) > 45) activityLevel += 0.1;
+    
+    return Math.round(bmr * activityLevel);
+}
+
+function getProteinNeeds() {
+    const weight = parseFloat(userData.weight);
+    let proteinPerKg = 0.8; // Base requirement
+    
+    // Increase based on fitness performance
+    if (parseFloat(workoutResults.plankScore) > 6) proteinPerKg += 0.4;
+    if (parseFloat(workoutResults.maxJump) > 25) proteinPerKg += 0.3;
+    
+    return Math.round(weight * proteinPerKg);
+}
+
+function generateNutritionReport() {
+    const dailyCalories = calculateDailyCalories();
+    const proteinNeeds = getProteinNeeds();
+    const carbNeeds = Math.round(dailyCalories * 0.45 / 4); // 45% of calories from carbs
+    const fatNeeds = Math.round(dailyCalories * 0.25 / 9); // 25% of calories from fats
+    
+    const jumpLevel = parseFloat(workoutResults.maxJump) > 30 ? 'Excellent' : 
+                     parseFloat(workoutResults.maxJump) > 20 ? 'Good' : 'Needs Improvement';
+    
+    const plankLevel = parseFloat(workoutResults.plankScore) > 7 ? 'Excellent' : 
+                      parseFloat(workoutResults.plankScore) > 5 ? 'Good' : 'Needs Improvement';
+    
+    let recommendations = [];
+    
+    if (parseFloat(userData.bmi) < 18.5) {
+        recommendations.push("Focus on weight gain with nutrient-dense, calorie-rich foods");
+        recommendations.push("Consider adding healthy fats like nuts, avocados, and olive oil");
+    } else if (parseFloat(userData.bmi) > 25) {
+        recommendations.push("Focus on portion control and increase fiber intake");
+        recommendations.push("Emphasize lean proteins and vegetables");
+    }
+    
+    if (parseFloat(workoutResults.plankScore) < 5) {
+        recommendations.push("Increase core-strengthening foods rich in magnesium and potassium");
+    }
+    
+    if (parseFloat(workoutResults.maxJump) < 20) {
+        recommendations.push("Add foods rich in creatine and B-vitamins for explosive power");
+    }
+    
+    const nutritionContent = document.getElementById('nutritionContent');
+    nutritionContent.innerHTML = `
+        <div class="exercise-summary">
+            <div class="exercise-card">
+                <h3>🦘 Vertical Jump</h3>
+                <div class="score">${workoutResults.maxJump} cm</div>
+                <p>Level: ${jumpLevel}</p>
+            </div>
+            <div class="exercise-card">
+                <h3>🏋️ Plank Hold</h3>
+                <div class="score">${workoutResults.plankScore}/10</div>
+                <p>Time: ${workoutResults.plankTime}s</p>
+            </div>
+        </div>
+
+        <div class="nutrition-section">
+            <h3>📊 Your Daily Nutrition Targets</h3>
+            <p><strong>Daily Calories:</strong> ${dailyCalories} kcal</p>
+            <p><strong>Protein:</strong> ${proteinNeeds}g</p>
+            <p><strong>Carbohydrates:</strong> ${carbNeeds}g</p>
+            <p><strong>Healthy Fats:</strong> ${fatNeeds}g</p>
+        </div>
+
+        <div class="nutrition-section">
+            <h3>🍎 Personalized Recommendations</h3>
+            <ul>
+                ${recommendations.map(rec => `<li>${rec}</li>`).join('')}
+                <li>Stay hydrated with 8-10 glasses of water daily</li>
+                <li>Eat 5-7 servings of fruits and vegetables daily</li>
+                <li>Include omega-3 rich foods like fish, walnuts, and chia seeds</li>
+            </ul>
+        </div>
+
+        <div class="nutrition-section">
+            <h3>🥗 Sample Meal Plan</h3>
+            <p><strong>Breakfast:</strong> Oatmeal with berries, nuts, and Greek yogurt</p>
+            <p><strong>Lunch:</strong> Grilled chicken salad with mixed vegetables and quinoa</p>
+            <p><strong>Dinner:</strong> Baked salmon with sweet potato and steamed broccoli</p>
+            <p><strong>Snacks:</strong> Apple with almond butter, or protein smoothie</p>
+        </div>
+
+        <div class="nutrition-section">
+            <h3>💡 Performance Tips</h3>
+            <p>• Eat a balanced meal 2-3 hours before exercise</p>
+            <p>• Include protein within 30 minutes after your workout</p>
+            <p>• Consider magnesium supplements for better muscle function</p>
+            <p>• Limit processed foods and added sugars</p>
+        </div>
+    `;
+    
+    // Save complete workout session
+    if (!userData.workouts) userData.workouts = [];
+    userData.workouts.push({
+        date: new Date().toISOString(),
+        maxJump: workoutResults.maxJump,
+        plankScore: workoutResults.plankScore,
+        plankTime: workoutResults.plankTime,
+        nutritionPlan: {
+            calories: dailyCalories,
+            protein: proteinNeeds,
+            carbs: carbNeeds,
+            fats: fatNeeds
+        }
+    });
+    
+    localStorage.setItem('user_' + userData.email, JSON.stringify(userData));
+}
+</script>
+
+</body>
+</html>
