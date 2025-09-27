@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jump Counter</title>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.6.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection"></script>
+<style>
+  body { text-align:center; font-family:Arial; margin:0; padding:0; background:#f0f0f0; }
+  #startButton { margin:20px; padding:12px 24px; font-size:18px; }
+  #container { position:relative; display:inline-block; }
+  video, canvas { width:100%; max-width:480px; height:auto; border:1px solid black; transform:scaleX(1); }
+  canvas { position:absolute; left:0; top:0; z-index:5; }
+</style>
+</head>
+<body>
+<h2>Jump Counter</h2>
+<button id="startButton">Start Session</button>
+<div id="container">
+  <video id="webcam" autoplay playsinline></video>
+  <canvas id="output"></canvas>
+</div>
+<p id="status">Press "Start Session" to begin.</p>
+<p id="jumps">Jumps: 0</p>
+
+<script>
+const video   = document.getElementById('webcam');
+const canvas  = document.getElementById('output');
+const ctx     = canvas.getContext('2d');
+const statusP = document.getElementById('status');
+
+let detector;
+let jumpCount = 0;
+let startTime = null;
+let detectionTimeout = null;
+let prevCOM   = null;
+let jumping   = false;
+let stableFrames = 0;
+
+const duration         = 30;   // session length in seconds
+const fullBodyDeadline = 10;   // must detect body within 10s
+const dropThresh       = 0.02; // COM down movement
+const riseThresh       = 0.01;
+const stabilityThresh  = 0.003;
+const requiredStable   = 3;
+
+document.getElementById('startButton').addEventListener('click', async () => {
+  const button = document.getElementById('startButton');
+  button.disabled = true;
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video:true });
+    video.srcObject = stream;
+    video.onloadedmetadata = async () => {
+      video.play();
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      statusP.innerText = "Loading pose detector...";
+      detector = await poseDetection.createDetector(poseDetection.SupportedModels.MoveNet);
+      statusP.innerText = "Detector ready. Make sure your full body is visible.";
+
+      // If no full body within 10s, stop everything
+      detectionTimeout = setTimeout(() => {
+        if (startTime === null) stopWithMessage("Full body not detected");
+      }, fullBodyDeadline * 1000);
+
+      requestAnimationFrame(detectPose);
+    };
+  } catch(err){
+    alert("Webcam error: " + err);
+    button.disabled = false;
+  }
+});
+
+function centerOfMass(pose){
+  const lHip = pose.find(p => p.name === 'left_hip');
+  const rHip = pose.find(p => p.name === 'right_hip');
+  if(lHip && rHip && lHip.score>0.3 && rHip.score>0.3){
+    return (lHip.y + rHip.y) / 2 / canvas.height; // normalized 0–1
+  }
+  return null;
+}
+
+async function detectPose(){
+  if(!detector) return;
+
+  const poses = await detector.estimatePoses(video, { flipHorizontal:false });
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(video,0,0,canvas.width,canvas.height);
+
+  if(poses.length > 0){
+    const kp  = poses[0].keypoints;
+    const com = centerOfMass(kp);
+
+    // Start session timer only when full body first detected
+    if(startTime === null && com !== null){
+      startTime = Date.now();
+      clearTimeout(detectionTimeout); // cancel 10-s deadline
+      statusP.innerText = "Jump session started!";
+    }
+
+    if(com !== null && prevCOM !== null){
+      const diff = com - prevCOM; // + means COM moving down
+      if(!jumping && diff > dropThresh){
+        jumping = true;
+        stableFrames = 0;
+      }
+      if(jumping){
+        if(Math.abs(diff) < stabilityThresh) {
+          stableFrames++;
+        } else {
+          stableFrames = 0;
+        }
+        if(stableFrames >= requiredStable){
+          jumpCount++;
+          document.getElementById('jumps').innerText = `Jumps: ${jumpCount}`;
+          jumping = false;
+          stableFrames = 0;
+        }
+      }
+    }
+    prevCOM = com;
+
+    // draw keypoints
+    kp.forEach(p=>{
+      if(p.score > 0.3){
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 5, 0, 2*Math.PI);
+        ctx.fillStyle = 'red';
+        ctx.fill();
+      }
+    });
+
+    // overlay timer
+    if(startTime){
+      const elapsed = (Date.now() - startTime) / 1000;
+      ctx.fillStyle = "white";
+      ctx.font = "20px Arial";
+      ctx.fillText(`Time: ${elapsed.toFixed(1)}s`, 10, 30);
+      if(elapsed >= duration){
+        stopWithMessage(`Recording Finished\nTotal Jumps: ${jumpCount}`);
+        return;
+      }
+    }
+  } else if(startTime === null){
+    statusP.innerText = "Ensure full body is visible.";
+  }
+
+  requestAnimationFrame(detectPose);
+}
+
+function stopWithMessage(msg){
+  if(video.srcObject){
+    video.srcObject.getTracks().forEach(track => track.stop());
+    video.srcObject = null;
+  }
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle = "#fff";
+  ctx.font = "24px Arial";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  msg.split("\n").forEach((line,i) =>
+    ctx.fillText(line, canvas.width/2, canvas.height/2 + i*30)
+  );
+  statusP.innerText = msg;
+}
+</script>
+</body>
+</html>

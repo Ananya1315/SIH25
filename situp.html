@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sit-Up Counter</title>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.6.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection"></script>
+<style>
+  body { text-align: center; font-family: Arial; margin:0; padding:0; background:#f0f0f0; }
+  #startButton { margin: 20px; padding: 12px 24px; font-size: 18px; }
+  #container { position: relative; display: inline-block; }
+  video, canvas { width: 100%; max-width: 480px; height: auto; border: 1px solid black; transform: scaleX(1); }
+  canvas { position: absolute; left: 0; top: 0; z-index: 5; }
+</style>
+</head>
+<body>
+<h2>Sit-Up Counter</h2>
+<button id="startButton">Start Session</button>
+<div id="container">
+  <video id="webcam" autoplay playsinline></video>
+  <canvas id="output"></canvas>
+</div>
+<p id="status">Press "Start Session" to begin.</p>
+<p id="situps">Sit-Ups: 0</p>
+
+<script>
+let video = document.getElementById('webcam');
+let canvas = document.getElementById('output');
+let ctx = canvas.getContext('2d');
+
+let detector;
+let counter = 0;
+let stage = null;
+let startTime = null;
+const duration = 30; // seconds for session
+const down_thresh = 120;
+const up_thresh = 50;
+
+// full-body detection grace period
+let detectionStartTime = null;
+const detectionTimeout = 10; // seconds
+let fullBodyDetectedOnce = false;
+
+function calculateAngle(a, b, c){
+  const ab = [a.x - b.x, a.y - b.y];
+  const cb = [c.x - b.x, c.y - b.y];
+  const dot = ab[0]*cb[0] + ab[1]*cb[1];
+  const magAB = Math.sqrt(ab[0]**2 + ab[1]**2);
+  const magCB = Math.sqrt(cb[0]**2 + cb[1]**2);
+  let angle = Math.acos(dot / (magAB*magCB)) * 180 / Math.PI;
+  return angle > 180 ? 360 - angle : angle;
+}
+
+document.getElementById('startButton').addEventListener('click', async () => {
+  const button = document.getElementById('startButton');
+  button.disabled = true;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({video:true});
+    video.srcObject = stream;
+    video.onloadedmetadata = async () => {
+      video.play();
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      document.getElementById('status').innerText = "Loading detector...";
+      detector = await poseDetection.createDetector(poseDetection.SupportedModels.MoveNet);
+      document.getElementById('status').innerText = "Detector loaded. Ensure full body is visible.";
+      detectionStartTime = Date.now(); // start 10-sec window
+      requestAnimationFrame(detectPose);
+    }
+  } catch(err){
+    alert("Error accessing webcam: "+err);
+    button.disabled = false;
+  }
+});
+
+async function detectPose(){
+  if(!detector) return;
+  const poses = await detector.estimatePoses(video, {flipHorizontal:false});
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(video,0,0,canvas.width,canvas.height);
+
+  let bodyVisible = false;
+
+  if(poses.length > 0){
+    const pose = poses[0].keypoints;
+    const required = ['left_shoulder','left_hip','left_knee','right_shoulder','right_hip','right_knee'];
+    bodyVisible = required.every(name => pose.find(p => p.name===name && p.score>0.3));
+
+    if(bodyVisible){
+      fullBodyDetectedOnce = true;
+
+      const getXY = (name) => {
+        const p = pose.find(p => p.name===name);
+        return {x:p.x/canvas.width, y:p.y/canvas.height};
+      };
+
+      const leftAngle = calculateAngle(getXY('left_shoulder'), getXY('left_hip'), getXY('left_knee'));
+      const rightAngle = calculateAngle(getXY('right_shoulder'), getXY('right_hip'), getXY('right_knee'));
+      const avgAngle = (leftAngle + rightAngle)/2;
+
+      if(!startTime){
+        startTime = Date.now();
+        console.log("Sit-up pose detected. Starting timer...");
+      }
+
+      if(avgAngle > down_thresh){ stage = "down"; }
+      if(avgAngle < up_thresh && stage === "down"){
+        stage = "up";
+        counter++;
+        document.getElementById('situps').innerText = `Sit-Ups: ${counter}`;
+      }
+
+      // Draw keypoints
+      pose.forEach(p=>{
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 5, 0, 2*Math.PI);
+        ctx.fillStyle='red';
+        ctx.fill();
+      });
+
+      const elapsed = (Date.now() - startTime)/1000;
+      ctx.fillStyle="white";
+      ctx.font="20px Arial";
+      ctx.fillText(`Angle: ${avgAngle.toFixed(1)}`, 10, 30);
+      ctx.fillText(`Stage: ${stage || 'None'}`, 10, 60);
+      ctx.fillText(`Time: ${elapsed.toFixed(1)}s`, 10, 90);
+
+      if(elapsed >= duration){
+        endSession(`Total Sit-Ups: ${counter}`);
+        return;
+      }
+    }
+  }
+
+  // check if 10s passed without body detected
+  if(!fullBodyDetectedOnce && detectionStartTime){
+    const detectionElapsed = (Date.now() - detectionStartTime)/1000;
+    if(detectionElapsed >= detectionTimeout){
+      endSession("Full body not detected");
+      return;
+    }
+  }
+
+  if(!bodyVisible && !fullBodyDetectedOnce){
+    document.getElementById('status').innerText="Ensure full body is visible.";
+  }
+
+  requestAnimationFrame(detectPose);
+}
+
+function endSession(message){
+  if(video.srcObject){
+    video.srcObject.getTracks().forEach(track => track.stop());
+    video.srcObject = null;
+  }
+  ctx.fillStyle="#000";
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle="#fff";
+  ctx.font="24px Arial";
+  ctx.textAlign="center";
+  ctx.textBaseline="middle";
+  ctx.fillText("Session Finished", canvas.width/2, canvas.height/2-30);
+  ctx.fillText(message, canvas.width/2, canvas.height/2+10);
+  document.getElementById('status').innerText = message;
+}
+</script>
+</body>
+</html>

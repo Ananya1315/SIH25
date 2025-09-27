@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Push-Up Counter</title>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.6.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection"></script>
+<style>
+  body { text-align: center; font-family: Arial; margin:0; padding:0; background:#f0f0f0; }
+  #startButton {
+    margin: 20px; 
+    padding: 12px 24px; 
+    font-size: 18px;
+  }
+  #container { position: relative; display: inline-block; }
+  video, canvas {
+    width: 100%;
+    max-width: 480px;
+    height: auto;
+    border: 1px solid black;
+    transform: scaleX(1); /* no mirror */
+  }
+  canvas { position: absolute; left: 0; top: 0; z-index: 5; }
+</style>
+</head>
+<body>
+<h2>Push-Up Counter</h2>
+<button id="startButton">Start Session</button>
+<div id="container">
+    <video id="webcam" autoplay playsinline></video>
+    <canvas id="output"></canvas>
+</div>
+<p id="status">Press "Start Session" to begin.</p>
+<p id="pushups">Push-Ups: 0</p>
+
+<script>
+let video = document.getElementById('webcam');
+let canvas = document.getElementById('output');
+let ctx = canvas.getContext('2d');
+
+let detector;
+let counter = 0;
+let stage = "up";
+let avgAngle = 0;
+let backAngle = 0;
+let ready = false;
+let startTime = null;
+let detectionTimeout = null;
+const duration = 30; // seconds for the session
+
+const UP_THRESHOLD = 160;
+const DOWN_THRESHOLD = 90;
+const BACK_THRESHOLD = 160;
+const HORIZONTAL_THRESHOLD = 0.05;
+
+document.getElementById('startButton').addEventListener('click', async () => {
+    const button = document.getElementById('startButton');
+    button.disabled = true;
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({video:true});
+        video.srcObject = stream;
+
+        video.onloadedmetadata = async () => {
+            video.play();
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            document.getElementById('status').innerText = "Loading detector...";
+            detector = await poseDetection.createDetector(poseDetection.SupportedModels.MoveNet);
+            document.getElementById('status').innerText = "Detector loaded. Get into push-up position!";
+
+            // 10-second timeout to detect full body
+            detectionTimeout = setTimeout(() => {
+                if (!ready) {
+                    stopWithMessage("Full body not detected");
+                }
+            }, 10000);
+
+            requestAnimationFrame(detectPose);
+        };
+    } catch(err) {
+        alert("Error accessing webcam: " + err);
+        button.disabled = false;
+    }
+});
+
+function calculateAngle(a, b, c){
+    const ab = [a.x - b.x, a.y - b.y];
+    const cb = [c.x - b.x, c.y - b.y];
+    const dot = ab[0]*cb[0] + ab[1]*cb[1];
+    const magAB = Math.sqrt(ab[0]**2 + ab[1]**2);
+    const magCB = Math.sqrt(cb[0]**2 + cb[1]**2);
+    let angle = Math.acos(dot / (magAB*magCB)) * 180 / Math.PI;
+    if(angle > 180) angle = 360 - angle;
+    return angle;
+}
+
+async function detectPose(){
+    if (!detector) return;
+
+    const poses = await detector.estimatePoses(video, {flipHorizontal:false});
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(video,0,0,canvas.width,canvas.height);
+
+    if(poses.length>0){
+        const pose = poses[0].keypoints;
+        const required = ['left_shoulder','left_elbow','left_wrist','right_shoulder','right_elbow','right_wrist','left_hip','left_knee'];
+        const visible = required.every(name => pose.find(p=>p.name===name && p.score>0.3));
+
+        if(visible){
+            const leftShoulder = pose.find(p=>p.name==='left_shoulder');
+            const leftElbow = pose.find(p=>p.name==='left_elbow');
+            const leftWrist = pose.find(p=>p.name==='left_wrist');
+            const rightShoulder = pose.find(p=>p.name==='right_shoulder');
+            const rightElbow = pose.find(p=>p.name==='right_elbow');
+            const rightWrist = pose.find(p=>p.name==='right_wrist');
+            const leftHip = pose.find(p=>p.name==='left_hip');
+            const leftKnee = pose.find(p=>p.name==='left_knee');
+
+            const leftAngle = calculateAngle(leftShoulder,leftElbow,leftWrist);
+            const rightAngle = calculateAngle(rightShoulder,rightElbow,rightWrist);
+            avgAngle = (leftAngle+rightAngle)/2;
+            backAngle = calculateAngle(leftShoulder,leftHip,leftKnee);
+
+            const horizontalCheck = Math.abs(leftShoulder.y - leftHip.y) < HORIZONTAL_THRESHOLD;
+
+            if(!ready){
+                if(avgAngle>UP_THRESHOLD && backAngle>BACK_THRESHOLD && horizontalCheck){
+                    ready = true;
+                    clearTimeout(detectionTimeout); // body detected within 10s
+                    startTime = Date.now();
+                    document.getElementById('status').innerText="Ready! Start push-ups!";
+                }
+            } else {
+                if(avgAngle>UP_THRESHOLD && stage==="down"){
+                    if(backAngle>BACK_THRESHOLD){
+                        stage="up";
+                        counter++;
+                        document.getElementById('pushups').innerText=`Push-Ups: ${counter}`;
+                    } else {
+                        stage="up";
+                    }
+                } else if(avgAngle<DOWN_THRESHOLD && stage==="up"){
+                    stage="down";
+                }
+            }
+
+            // Draw keypoints
+            pose.forEach(p=>{
+                ctx.beginPath();
+                ctx.arc(p.x*canvas.width, p.y*canvas.height, 5,0,2*Math.PI);
+                ctx.fillStyle='red';
+                ctx.fill();
+            });
+
+            if(ready){
+                const elapsed = (Date.now()-startTime)/1000;
+                ctx.fillStyle="white";
+                ctx.font="20px Arial";
+                ctx.fillText(`Time: ${elapsed.toFixed(1)}s`, 10, 30);
+                ctx.fillText(`Push-Ups: ${counter}`, 10, 60);
+                if(elapsed>=duration){
+                    stopWithMessage("Session Finished\nTotal Push-Ups: "+counter);
+                    return;
+                }
+            }
+        } else if(!ready){
+            document.getElementById('status').innerText="Ensure your body is fully visible.";
+        }
+    }
+
+    requestAnimationFrame(detectPose);
+}
+
+function stopWithMessage(msg){
+    if(video.srcObject){
+        video.srcObject.getTracks().forEach(track=>track.stop());
+        video.srcObject=null;
+    }
+    ctx.save();
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.fillStyle="#000";
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle="#fff";
+    ctx.font="24px Arial";
+    ctx.textAlign="center";
+    ctx.textBaseline="middle";
+    const lines = msg.split("\n");
+    lines.forEach((line,i)=>{
+        ctx.fillText(line, canvas.width/2, canvas.height/2 + i*30);
+    });
+    ctx.restore();
+    document.getElementById('status').innerText = msg;
+}
+</script>
+</body>
+</html>

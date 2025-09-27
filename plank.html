@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Plank Evaluation</title>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.6.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection"></script>
+<style>
+  body { text-align: center; font-family: Arial; margin:0; padding:0; background:#f0f0f0; }
+  #startButton { margin:20px; padding:12px 24px; font-size:18px; }
+  #container { position:relative; display:inline-block; }
+  video {
+    width:100%; max-width:360px; height:auto; border:1px solid black;
+    transform:scaleX(-1);
+  }
+  canvas {
+    position:absolute; left:0; top:0; z-index:5;
+    width:100%; max-width:360px; height:auto;
+  }
+  #report {
+    margin-top:20px; font-size:18px; color:#333; display:none;
+    text-align:left; max-width:360px; margin-left:auto; margin-right:auto;
+  }
+</style>
+</head>
+<body>
+<h2>Plank Evaluation</h2>
+<button id="startButton">Start Evaluation</button>
+<div id="container">
+    <video id="webcam" autoplay playsinline style="display:none;"></video>
+    <canvas id="output"></canvas>
+</div>
+<p id="status">Press "Start Evaluation" to begin.</p>
+<div id="report"></div>
+
+<script>
+const video   = document.getElementById('webcam');
+const canvas  = document.getElementById('output');
+const ctx     = canvas.getContext('2d');
+const statusEl= document.getElementById('status');
+
+let detector;
+let streamActive = false;
+let evalStarted  = false;
+
+const duration      = 60;     // evaluation time
+const setupTime     = 10;     // 10 s countdown
+const detectTimeout = 10;     // 10 s to detect full body
+
+let countdownStart = null;
+let evalStartTime  = null;
+let bodyCheckDeadline = null;
+let fullBodySeen   = false;
+
+let correctFrames=0, hipSag=0, hipLift=0;
+let angleDevs=[], symmetryDiffs=[];
+
+const requiredKeypoints = ['left_shoulder','right_shoulder','left_hip','right_hip','left_ankle','right_ankle'];
+
+function calculateAngle(a,b,c){
+  a=[a.x,a.y]; b=[b.x,b.y]; c=[c.x,c.y];
+  let rad = Math.atan2(c[1]-b[1],c[0]-b[0]) - Math.atan2(a[1]-b[1],a[0]-b[0]);
+  let ang = Math.abs(rad*180/Math.PI);
+  if(ang>180) ang = 360-ang;
+  return ang;
+}
+
+document.getElementById('startButton').addEventListener('click', async () => {
+  document.getElementById('startButton').disabled = true;
+  video.style.display = 'block';
+  document.getElementById('report').style.display = 'none';
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:"user" }});
+    video.srcObject = stream;
+    streamActive = true;
+    countdownStart   = Date.now();
+    bodyCheckDeadline= Date.now() + detectTimeout*1000; // 10 s to find full body
+    statusEl.innerText = `Get ready! Looking for full body...`;
+    initDetector();
+  } catch(err) {
+    alert("Error accessing webcam: " + err);
+    document.getElementById('startButton').disabled = false;
+  }
+});
+
+async function initDetector(){
+  detector = await poseDetection.createDetector(poseDetection.SupportedModels.MoveNet);
+  requestAnimationFrame(detectPose);
+}
+
+async function detectPose(){
+  if(!streamActive) return;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  ctx.save();
+  ctx.scale(-1,1);
+  ctx.drawImage(video,-canvas.width,0,canvas.width,canvas.height);
+  ctx.restore();
+
+  const poses = await detector.estimatePoses(video,{flipHorizontal:true});
+  const now   = Date.now();
+
+  if(poses.length>0){
+    const pose = poses[0].keypoints.reduce((a,k)=>{a[k.name]=k; return a;},{});
+    const fullBody = requiredKeypoints.every(k=>pose[k] && pose[k].score>0.3);
+    if(fullBody) fullBodySeen = true;
+
+    // ---- If 10 s passed and never saw full body ----
+    if(!fullBodySeen && now > bodyCheckDeadline){
+      endSession("Full body not detected");
+      return;
+    }
+
+    // ---- Preparation countdown ----
+    if(!evalStarted){
+      const elapsed = Math.floor((now - countdownStart)/1000);
+      const remaining = setupTime - elapsed;
+      if(remaining > 0){
+        statusEl.innerText = fullBody
+          ? `Get ready! Evaluation starts in ${remaining}s`
+          : `Waiting for full body... (${remaining}s)`;
+        ctx.fillStyle='yellow';
+        ctx.font='24px Arial';
+        ctx.fillText(`Starting in ${remaining}s`, 20, 40);
+      } else if(fullBody) {
+        evalStarted = true;
+        evalStartTime = now;
+        statusEl.innerText = "Evaluation started! Hold your plank...";
+      }
+    }
+
+    // ---- Evaluation ----
+    if(evalStarted && fullBody){
+      const l_sh=pose['left_shoulder'], r_sh=pose['right_shoulder'];
+      const l_hp=pose['left_hip'],     r_hp=pose['right_hip'];
+      const l_an=pose['left_ankle'],   r_an=pose['right_ankle'];
+
+      const leftAngle  = calculateAngle(l_sh,l_hp,l_an);
+      const rightAngle = calculateAngle(r_sh,r_hp,r_an);
+      const avgAngle   = (leftAngle + rightAngle)/2;
+
+      angleDevs.push(Math.abs(180-avgAngle));
+      symmetryDiffs.push(Math.abs(leftAngle-rightAngle));
+
+      const hipY = (l_hp.y + r_hp.y)/2;
+      const shoulderY = (l_sh.y + r_sh.y)/2;
+      const ankleY = (l_an.y + r_an.y)/2;
+
+      let postureOk = true;
+      let feedback  = "Hold steady!";
+
+      if(hipY > shoulderY + 0.1){ hipSag++; feedback="Hips too low!"; postureOk=false; }
+      else if(hipY < ankleY - 0.1){ hipLift++; feedback="Hips too high!"; postureOk=false; }
+      else if(Math.abs(180-avgAngle) > 15){ feedback="Body not straight!"; postureOk=false; }
+      else { correctFrames++; }
+
+      for(let k of Object.values(pose)){
+        ctx.beginPath();
+        ctx.arc(canvas.width - k.x, k.y, 5, 0, 2*Math.PI);
+        ctx.fillStyle='red';
+        ctx.fill();
+      }
+
+      const elapsedEval = Math.floor((now - evalStartTime)/1000);
+      ctx.fillStyle='lime';
+      ctx.font='20px Arial';
+      ctx.fillText(`Time: ${elapsedEval}s`, 20, 30);
+      ctx.fillStyle=postureOk?'lime':'red';
+      ctx.fillText(feedback, 20, 60);
+
+      if(elapsedEval >= duration){
+        endSession("Evaluation Finished");
+      }
+    }
+  } else {
+    // no pose detected; check for timeout
+    if(!fullBodySeen && Date.now() > bodyCheckDeadline){
+      endSession("Full body not detected");
+      return;
+    }
+  }
+
+  requestAnimationFrame(detectPose);
+}
+
+function endSession(message){
+  streamActive = false;
+  if(video.srcObject){
+    video.srcObject.getTracks().forEach(track=>track.stop());
+    video.srcObject = null;
+  }
+  ctx.save();
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.fillStyle="#000";
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle="#fff";
+  ctx.font="24px Arial";
+  ctx.textAlign="center";
+  ctx.textBaseline="middle";
+  ctx.fillText(message, canvas.width/2, canvas.height/2);
+  ctx.restore();
+  statusEl.innerText = message;
+  if(message === "Evaluation Finished") displayReport();
+}
+
+function displayReport(){
+  const correctTime = correctFrames/20;
+  const avgDev = angleDevs.length ? angleDevs.reduce((a,b)=>a+b)/angleDevs.length : 0;
+  const avgSym = symmetryDiffs.length ? symmetryDiffs.reduce((a,b)=>a+b)/symmetryDiffs.length : 0;
+
+  let score = 10;
+  score -= Math.min(avgDev/10,3);
+  score -= Math.min((hipSag+hipLift)/10,2);
+  score -= Math.min(avgSym/5,1.5);
+  score -= 2*(correctTime<duration*0.5?1:0);
+  score = Math.max(score,0);
+
+  const report = document.getElementById('report');
+  report.style.display = 'block';
+  report.innerHTML = `
+    <b>Plank Evaluation Report</b><br>
+    Total Time Attempted: ${duration}s<br>
+    Correct Plank Time: ${correctTime.toFixed(1)}s<br>
+    Hip Sag Events: ${hipSag}<br>
+    Hip Lift Events: ${hipLift}<br>
+    Average Angle Deviation: ${avgDev.toFixed(2)}°<br>
+    Average Symmetry Difference: ${avgSym.toFixed(2)}°<br>
+    <b>Final Fitness Score: ${score.toFixed(1)} / 10</b>
+  `;
+}
+</script>
+</body>
+</html>

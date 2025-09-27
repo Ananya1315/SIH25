@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vertical Jump Tracker</title>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.6.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection"></script>
+<style>
+  body { text-align: center; font-family: Arial; margin:0; padding:0; background:#f0f0f0; }
+  #startButton {
+    margin: 20px;
+    padding: 12px 24px;
+    font-size: 18px;
+    z-index: 10;
+    position: relative;
+  }
+  #container { position: relative; display: inline-block; }
+  video, canvas {
+    width: 100%;
+    max-width: 360px;
+    height: auto;
+    border: 1px solid black;
+    /* transform: scaleX(-1);  <-- removed to avoid mirroring */
+  }
+  canvas { position: absolute; left: 0; top: 0; z-index: 5; }
+</style>
+</head>
+<body>
+<h2>Vertical Jump Tracker</h2>
+<button id="startButton">Start Camera</button>
+<div id="container">
+    <video id="webcam" autoplay playsinline style="display:none;"></video>
+    <canvas id="output"></canvas>
+</div>
+<p id="status">Press "Start Camera" to begin.</p>
+<p id="maxJump">Max Jump: 0 cm</p>
+
+<script>
+let video = document.getElementById('webcam');
+let canvas = document.getElementById('output');
+let ctx = canvas.getContext('2d');
+
+let detector;
+let hipYPositions = [];
+let standingHipY = null;
+let standingBodyUnit = null;
+let maxJump = 0;
+const bodyHeightCM = 168; // your actual height
+const baselineFrames = 50;
+let streamActive = false;
+let timerStarted = false;
+const requiredKeypoints = ['nose','left_hip','right_hip','left_shoulder','right_shoulder'];
+
+// 10-second full-body detection timeout
+let detectionStart = null;
+const maxNoFullBodyTime = 10000; // 10 seconds
+
+document.getElementById('startButton').addEventListener('click', async () => {
+    const button = document.getElementById('startButton');
+    button.disabled = true;
+    video.style.display = 'block';
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"}});
+        video.srcObject = stream;
+        streamActive = true;
+        detectionStart = Date.now();
+        document.getElementById('status').innerText = "Loading detector...";
+        init();
+    } catch(err) {
+        alert("Error accessing webcam: " + err);
+        button.disabled = false;
+    }
+});
+
+async function init() {
+    detector = await poseDetection.createDetector(poseDetection.SupportedModels.MoveNet);
+    document.getElementById('status').innerText = "Detector loaded. Position yourself fully in frame.";
+    requestAnimationFrame(detectPose);
+}
+
+async function detectPose() {
+    if (!streamActive) return;
+
+    // flipHorizontal is false so image and text are not mirrored
+    const poses = await detector.estimatePoses(video,{flipHorizontal:false});
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(video,0,0,canvas.width,canvas.height);
+
+    let fullBodyVisible = false;
+
+    if(poses.length>0){
+        const pose = poses[0].keypoints;
+        fullBodyVisible = requiredKeypoints.every(name=>{
+            const kp = pose.find(p=>p.name===name);
+            return kp && kp.score>0.3;
+        });
+
+        if(!timerStarted && fullBodyVisible){
+            timerStarted = true;
+            document.getElementById('status').innerText = "Full body detected. Starting 20-second jump session!";
+            setTimeout(endRecording, 20000);
+        }
+
+        if(timerStarted && fullBodyVisible){
+            const leftHip = pose.find(p=>p.name==='left_hip');
+            const rightHip = pose.find(p=>p.name==='right_hip');
+            const leftShoulder = pose.find(p=>p.name==='left_shoulder');
+            const rightShoulder = pose.find(p=>p.name==='right_shoulder');
+
+            const hipY = (leftHip.y + rightHip.y)/2;
+            const shoulderY = (leftShoulder.y + rightShoulder.y)/2;
+            hipYPositions.push(hipY);
+
+            [leftHip,rightHip,leftShoulder,rightShoulder].forEach(p=>{
+                ctx.beginPath();
+                ctx.arc(p.x,p.y,5,0,2*Math.PI);
+                ctx.fillStyle='red';
+                ctx.fill();
+            });
+
+            if(!standingHipY && hipYPositions.length>=baselineFrames){
+                const hipAvg = hipYPositions.slice(0,baselineFrames).reduce((a,b)=>a+b)/baselineFrames;
+                const bodyUnit = hipY - shoulderY;
+                if(bodyUnit > 0){
+                    standingHipY = hipAvg;
+                    standingBodyUnit = bodyUnit;
+                    document.getElementById('status').innerText="Baseline set. Jump!";
+                } else {
+                    document.getElementById('status').innerText="Stand straight for baseline.";
+                }
+            }
+        }
+    }
+
+    // 10-second full-body check
+    if(!timerStarted){
+        if(fullBodyVisible){
+            detectionStart = Date.now(); // reset if body seen
+        } else if(Date.now() - detectionStart > maxNoFullBodyTime){
+            endRecording("Full body not detected");
+            return;
+        }
+    }
+
+    requestAnimationFrame(detectPose);
+}
+
+function endRecording(message){
+    streamActive = false;
+    if(video.srcObject){
+        video.srcObject.getTracks().forEach(track=>track.stop());
+        video.srcObject = null;
+    }
+    ctx.fillStyle="#000";
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle="#fff";
+    ctx.font="24px Arial";
+    ctx.textAlign="center";
+    ctx.textBaseline="middle";
+    ctx.fillText(message || "Recording finished", canvas.width/2, canvas.height/2);
+    if(!message){
+        calculateMaxJump();
+        document.getElementById('status').innerText = "Camera stopped. Calculating jump height...";
+    } else {
+        document.getElementById('status').innerText = message;
+    }
+}
+
+function calculateMaxJump(){
+    if(!standingHipY || !standingBodyUnit){
+        document.getElementById('status').innerText="Not enough data to calculate jump.";
+        return;
+    }
+    hipYPositions.forEach(hipY=>{
+        let jumpCM = ((standingHipY - hipY)/standingBodyUnit) * (bodyHeightCM * 0.5);
+        if(jumpCM < 0) jumpCM = 0;
+        if(jumpCM > maxJump) maxJump = jumpCM;
+    });
+    document.getElementById('maxJump').innerText = `Max Jump: ${maxJump.toFixed(2)} cm`;
+    document.getElementById('status').innerText = "Jump calculation complete.";
+}
+</script>
+</body>
+</html>
